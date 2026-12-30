@@ -1,0 +1,73 @@
+# AGENTS.md
+
+starter is an [origo](https://github.com/go-origo/origo) app on HTTP, CLI and SQLite. A command is
+a typed Go function, and `routes/` binds it to the channels that serve it. Read the
+documentation of the installed version with `go doc github.com/go-origo/origo` and
+`go doc github.com/go-origo/origo/core`.
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `main.go` | Runs `bootstrap.Options()`. |
+| `bootstrap/` | The whole app: its channels, the drivers it imports and, in `Configure`, the settings of the modules. |
+| `routes/` | `Register`, which binds every command to its channels. |
+| `app/` | The `App` type: origo plus the extensions the app embeds. |
+| `hello/` | An example command with its test. |
+| `accounts/` | The commands that register users and log them in and out. |
+| `models/` | The database models, one struct a table. |
+| `database/migrations/` | The migrations, listed in `All`. |
+| `tests/` | `tests.New`, which starts the app for a test. |
+| `storage/` | What the app writes, such as its SQLite file. Git ignores it. |
+| `.env` | The settings of this machine. `.env.example` documents them. |
+
+Each feature has a package of its own at the root, named after what it provides: `orders`, not
+`handlers` or `utils`.
+
+## Commands
+
+```sh
+origo dev --migrate     # migrate and serve, again on every change
+origo route:list        # the commands and their bindings
+origo check             # find mistakes without running the app
+go test ./...           # run it, and origo check, before you finish
+gofmt -w .
+```
+
+Write a migration with:
+
+```sh
+origo make:migration --register add_note_to_orders_table
+```
+
+Each feature or driver, such as `mail/resend`, is a Go module: its guide on
+https://go-origo.github.io/website/docs/how-to/add-a-module has the import, the wiring and the
+variables.
+
+## Conventions
+
+- A command is `func(ctx context.Context, in Input) (Output, core.Err[Failure])`, or
+  `core.NoErrors` when it has no failure of its own. It knows nothing about channels: no
+  `http.Request`, no flags.
+- Input fields carry `json` and `validate` tags. The checks a tag can't express go in the
+  input's `Validate` method.
+- A failure clients may see is a type that embeds a category, such as
+  `core.NotFound[OrderMissing]`, and the command declares it. Other errors are logged, and
+  clients get a generic answer.
+- On Go 1.27, assign the results of a call before returning them as a `core.Err`:
+  `out, err := f(ctx, in)`, then `return out, err`.
+- A command is registered in `routes.Register`, or it does not exist. HTTP paths go on `api`,
+  under `/api`.
+- A command that clients reach says who may call it, or the app does not start: it takes the
+  user in a field `User models.User` with the tag `ext:"auth"`, or goes behind `WithAuth()` or
+  `Public()`. `WithAuth()` refuses the command line too: it has no logged-in user.
+- Only `bootstrap/` and the environment configure things. Commands call the
+  packages with their ctx, such as `model.Create(ctx, &order)` or `hash.Make(ctx, password)`.
+- A new variable is documented in `.env.example`. No secret goes in the repository.
+- A migration that ran on another machine is never changed: write another one. `origo dev --migrate`
+  runs a new one as soon as it is saved with a change in it, and does not run it again after an
+  edit. While it ran only here, edit it and run `origo migrate:fresh`, which drops every table and
+  migrates again (on PostgreSQL, set `FreshSchema` in `bootstrap/` first).
+- Tests run the app: `tests.New(t)` starts it with a database of its own and calls its commands
+  over each channel, and `origotest.Parity` checks that the channels agree. What every test
+  needs, such as a variable, goes in `tests.New`.

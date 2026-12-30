@@ -1,0 +1,13 @@
+// Package migrations lists the schema migrations of the app. origo
+// make:migration writes a new one and prints the line to add to All, or adds
+// it with --register.
+package migrations
+
+import "github.com/go-origo/origo/database/migrate"
+
+// All is every migration, in any order: the time in each name orders them.
+// Once a migration has run anywhere, keep its name and body unchanged.
+var All = []migrate.Migration{
+	{Name: "2026_12_30_152625_create_sessions_table", Run: createSessionsTable},
+	{Name: "2026_12_30_152626_create_users_table", Run: createUsersTable},
+}

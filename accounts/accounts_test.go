@@ -1,0 +1,48 @@
+package accounts_test
+
+import (
+	"net/http"
+	"testing"
+
+	origotest "github.com/go-origo/origo/testing"
+
+	"app/accounts"
+	"app/tests"
+)
+
+// TestAccounts registers an account, logs it out and logs it in again, over HTTP.
+func TestAccounts(t *testing.T) {
+	c := tests.New(t)
+
+	c.HTTP("GET /api/me").Status(http.StatusUnauthorized)
+
+	ada := accounts.RegisterInput{Name: "Ada", Email: "ada@example.com", Password: "correct horse"}
+	registered := c.HTTP("POST /api/register", origotest.JSON(ada)).OK()
+	c.HTTP("GET /api/me", session(t, registered)).OK().JSON("email", "ada@example.com")
+	sameEmail := accounts.RegisterInput{Name: "Ada", Email: "ADA@example.com", Password: "correct horse"}
+	c.HTTP("POST /api/register", origotest.JSON(sameEmail)).Status(http.StatusConflict)
+
+	c.HTTP("POST /api/logout", session(t, registered)).OK()
+	c.HTTP("GET /api/me", session(t, registered)).Status(http.StatusUnauthorized)
+
+	c.HTTP("POST /api/login", origotest.JSON(accounts.LoginInput{Email: ada.Email, Password: "wrong"})).Status(http.StatusUnprocessableEntity)
+	loggedIn := c.HTTP("POST /api/login", origotest.JSON(accounts.LoginInput{Email: "Ada@Example.com", Password: ada.Password})).OK()
+	c.HTTP("GET /api/me", session(t, loggedIn)).OK().JSON("name", "Ada")
+
+	for range 3 {
+		c.HTTP("POST /api/register", origotest.JSON(ada)).Status(http.StatusConflict)
+	}
+	c.HTTP("POST /api/register", origotest.JSON(ada)).Status(http.StatusTooManyRequests)
+}
+
+// session sends the session cookie r set.
+func session(t *testing.T, r *origotest.Result) origotest.RequestOption {
+	t.Helper()
+	for _, line := range r.Headers.Values("Set-Cookie") {
+		if c, err := http.ParseSetCookie(line); err == nil && c.Name == "origo_session" {
+			return origotest.Cookie(c)
+		}
+	}
+	t.Fatal("no session cookie")
+	return nil
+}
